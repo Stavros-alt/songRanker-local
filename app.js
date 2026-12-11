@@ -54,6 +54,20 @@ document.addEventListener("DOMContentLoaded", () => {
 	const playerCurrentTime = document.getElementById("player-current-time");
 	const playerDuration = document.getElementById("player-duration");
 	const personalVoteStat = document.getElementById("personal-vote-stat");
+	const filterOpenBtn = document.getElementById("filter-open-btn");
+	const filterModal = document.getElementById("filter-modal");
+	const filterPanelBody = document.getElementById("filter-panel-body");
+	const closeFilterBtn = document.getElementById("close-filter-btn");
+	const rankingSearch = document.getElementById("ranking-search");
+	const customRankerModal = document.getElementById("custom-ranker-modal");
+	const customSearch = document.getElementById("custom-search");
+	const customChecklistContainer = document.getElementById(
+		"custom-checklist-container",
+	);
+	const editingListTitle = document.getElementById("editing-list-title");
+	const saveCustomBtn = document.getElementById("save-custom-btn");
+	const deleteListBtn = document.getElementById("delete-list-btn");
+	const closeCustomBtn = document.getElementById("close-custom-btn");
 
 	// global variables
 
@@ -91,7 +105,7 @@ document.addEventListener("DOMContentLoaded", () => {
 		return /Chrome|CriOS|Edg|OPR/.test(navigator.userAgent);
 	}
 
-	const APP_VERSION = "1.1.1";
+	const APP_VERSION = "1.2.0";
 	const PREVIEW_DURATION = 10000;
 	const PREVIEW_START_TIME = 30;
 
@@ -146,6 +160,10 @@ document.addEventListener("DOMContentLoaded", () => {
 						parsed.preventDuplicates === undefined ? true : parsed.preventDuplicates,
 					volume: parseFloat(parsed.volume === undefined ? "0.5" : parsed.volume),
 					songRatings: parsed.songRatings || {},
+					hiddenMode: parsed.hiddenMode || "off",
+					minDuration: parsed.minDuration || 0,
+					activeList: parsed.activeList || null,
+					customLists: parsed.customLists || {},
 				};
 			}
 		} catch (e) {
@@ -158,6 +176,10 @@ document.addEventListener("DOMContentLoaded", () => {
 			preventDuplicates: true,
 			volume: 0.5,
 			songRatings: {},
+			hiddenMode: "off",
+			minDuration: 0,
+			activeList: null,
+			customLists: {},
 		};
 	}
 
@@ -182,6 +204,10 @@ document.addEventListener("DOMContentLoaded", () => {
 					preventDuplicates: state.preventDuplicates,
 					volume: state.volume,
 					songRatings,
+					hiddenMode: state.hiddenMode,
+					minDuration: state.minDuration,
+					activeList: state.activeList,
+					customLists: state.customLists,
 				}),
 			);
 		} catch (e) {
@@ -201,9 +227,331 @@ document.addEventListener("DOMContentLoaded", () => {
 		return song.matchHistory || [];
 	}
 
-	// the pool is whatever the user dropped.
+	// hidden means a hidden folder segment or a dotfile name.
+	function isHiddenSong(song) {
+		const parts = song.path.split("/");
+		const base = parts[parts.length - 1] || "";
+		if (base.startsWith(".")) return true;
+		return parts
+			.slice(0, -1)
+			.some((seg) => seg.toLowerCase() === "hidden");
+	}
+
+	// active list, then hidden mode, then length
 	function getActiveSongs() {
-		return state.songs.filter((s) => !s.hidden);
+		let pool = state.songs;
+		if (state.activeList && state.customLists[state.activeList]) {
+			const paths = state.customLists[state.activeList];
+			pool = pool.filter((s) => paths.includes(s.path));
+		}
+		if (state.hiddenMode === "only") {
+			pool = pool.filter(isHiddenSong);
+		} else if (state.hiddenMode === "off") {
+			pool = pool.filter((s) => !isHiddenSong(s));
+		}
+		if (state.minDuration > 0) {
+			pool = pool.filter(
+				(s) => s.duration && s.duration >= state.minDuration,
+			);
+		}
+		return pool;
+	}
+
+	// folder songs carry no duration so probe metadata in the background.
+	let probingRun = 0;
+	function probeDurations() {
+		const run = ++probingRun;
+		const probe = document.createElement("audio");
+		probe.preload = "metadata";
+		const queue = state.songs.filter((s) => !s.duration);
+		const step = () => {
+			if (run !== probingRun) return;
+			const song = queue.shift();
+			if (!song) {
+				if (state.minDuration > 0) updateApp();
+				return;
+			}
+			let done = false;
+			const finish = () => {
+				if (done) return;
+				done = true;
+				step();
+			};
+			probe.onloadedmetadata = () => {
+				if (isFinite(probe.duration)) song.duration = probe.duration;
+				finish();
+			};
+			probe.onerror = finish;
+			setTimeout(finish, 3000);
+			probe.src = getObjectUrl(song.file);
+			probe.load();
+		};
+		step();
+	}
+
+	// filter panel. scope picks one list, hidden mode and length stay independent.
+	function filterSummaryText() {
+		const parts = [
+			state.activeList && state.customLists[state.activeList]
+				? state.activeList
+				: "All Songs",
+		];
+		if (state.hiddenMode === "include") parts.push("hidden tracks on");
+		if (state.hiddenMode === "only") parts.push("hidden tracks only");
+		if (state.minDuration > 0)
+			parts.push(`hide under ${state.minDuration}s`);
+		return "Filter: " + parts.join(" · ");
+	}
+
+	function updateFilterSummary() {
+		if (filterOpenBtn) filterOpenBtn.textContent = filterSummaryText();
+	}
+
+	function makeChip(label, action, value, active) {
+		const btn = document.createElement("button");
+		btn.className = "filter-btn" + (active ? " active" : "");
+		btn.textContent = label;
+		btn.dataset.filterAction = action;
+		if (value !== undefined) btn.dataset.filterValue = value;
+		return btn;
+	}
+
+	function buildFilterPanel() {
+		if (!filterPanelBody) return;
+		filterPanelBody.innerHTML = "";
+
+		const section = (title) => {
+			const wrap = document.createElement("div");
+			wrap.className = "filter-panel-section";
+			const head = document.createElement("div");
+			const chips = document.createElement("div");
+			head.className = "filter-panel-title";
+			head.textContent = title;
+			chips.className = "filter-chips";
+			wrap.append(head, chips);
+			filterPanelBody.appendChild(wrap);
+			return chips;
+		};
+
+		const listChips = section("Songs");
+		listChips.appendChild(
+			makeChip(
+				"All Songs",
+				"scope",
+				"",
+				!state.activeList || !state.customLists[state.activeList],
+			),
+		);
+		Object.keys(state.customLists)
+			.sort()
+			.forEach((name) => {
+				listChips.appendChild(
+					makeChip(name, "scope", name, state.activeList === name),
+				);
+			});
+		listChips.appendChild(makeChip("+ New List", "new-list"));
+		if (state.activeList && state.customLists[state.activeList]) {
+			listChips.appendChild(makeChip("Edit List", "edit-list"));
+		}
+
+		const hiddenChips = section("Hidden Tracks");
+		[
+			["off", "Off"],
+			["include", "Include"],
+			["only", "Only"],
+		].forEach(([mode, label]) => {
+			hiddenChips.appendChild(
+				makeChip(label, "hidden", mode, state.hiddenMode === mode),
+			);
+		});
+
+		const lengthChips = section("Song Length");
+		[
+			[0, "Any length"],
+			[10, "Hide under 10s"],
+			[20, "Hide under 20s"],
+			[30, "Hide under 30s"],
+		].forEach(([mins, label]) => {
+			lengthChips.appendChild(
+				makeChip(
+					label,
+					"duration",
+					String(mins),
+					state.minDuration === mins,
+				),
+			);
+		});
+
+		const note = document.createElement("div");
+		note.className = "filter-note";
+		note.textContent =
+			"Changes apply right away. Lengths load in the background after picking a folder. Hidden means a hidden folder or a dotfile name.";
+		filterPanelBody.appendChild(note);
+	}
+
+	function applyFilterChange() {
+		saveState();
+		refreshFilterUI();
+		updateApp();
+	}
+
+	function refreshFilterUI() {
+		updateFilterSummary();
+		buildFilterPanel();
+	}
+
+	let editingListName = null;
+
+	function populateCustomChecklist(selectedPaths) {
+		customChecklistContainer.innerHTML = "";
+		state.songs.forEach((song) => {
+			if (
+				isHiddenSong(song) &&
+				state.hiddenMode === "off" &&
+				!selectedPaths.includes(song.path)
+			)
+				return;
+			const div = document.createElement("div");
+			div.className = "checklist-item";
+			const checkbox = document.createElement("input");
+			checkbox.type = "checkbox";
+			checkbox.dataset.path = song.path;
+			checkbox.checked = selectedPaths.includes(song.path);
+			const label = document.createElement("label");
+			label.textContent = song.name;
+			if (isHiddenSong(song)) label.style.color = "var(--accent-color)";
+			div.addEventListener("click", (e) => {
+				if (e.target !== checkbox) checkbox.checked = !checkbox.checked;
+			});
+			div.appendChild(checkbox);
+			div.appendChild(label);
+			customChecklistContainer.appendChild(div);
+		});
+	}
+
+	function showListEditor(name) {
+		editingListName = name;
+		customRankerModal.style.display = "flex";
+		if (saveCustomBtn) saveCustomBtn.style.display = "inline-block";
+		if (deleteListBtn) deleteListBtn.style.display = "inline-block";
+		editingListTitle.textContent = `Editing: ${name}`;
+		populateCustomChecklist(state.customLists[name] || []);
+	}
+
+	function closeListEditor() {
+		customRankerModal.style.display = "none";
+		editingListName = null;
+	}
+
+	function createCustomList() {
+		const name = prompt("Enter a name for your new custom list:");
+		if (!name) return;
+		if (state.customLists[name]) {
+			alert("List name already exists or is reserved!");
+			return;
+		}
+		state.customLists[name] = [];
+		state.activeList = name;
+		saveState();
+		refreshFilterUI();
+		updateApp();
+		showListEditor(name);
+	}
+
+	if (saveCustomBtn) {
+		saveCustomBtn.addEventListener("click", () => {
+			if (!editingListName) return;
+			const checked = Array.from(
+				customChecklistContainer.querySelectorAll("input:checked"),
+			).map((input) => input.dataset.path);
+			state.customLists[editingListName] = checked;
+			saveState();
+			const originalText = saveCustomBtn.textContent;
+			saveCustomBtn.textContent = "Saved!";
+			setTimeout(() => {
+				saveCustomBtn.textContent = originalText;
+			}, 1500);
+			if (state.activeList === editingListName) updateApp();
+			refreshFilterUI();
+		});
+	}
+
+	if (deleteListBtn) {
+		deleteListBtn.addEventListener("click", () => {
+			const name = editingListName;
+			if (!name || !confirm(`Delete list "${name}"?`)) return;
+			delete state.customLists[name];
+			if (state.activeList === name) state.activeList = null;
+			closeListEditor();
+			applyFilterChange();
+		});
+	}
+
+	if (closeCustomBtn) {
+		closeCustomBtn.addEventListener("click", closeListEditor);
+	}
+
+	if (customSearch) {
+		customSearch.addEventListener("input", (e) => {
+			const term = e.target.value.toLowerCase();
+			Array.from(customChecklistContainer.children).forEach((div) => {
+				const name = div.querySelector("label").textContent.toLowerCase();
+				div.style.display = name.includes(term) ? "flex" : "none";
+			});
+		});
+	}
+
+	if (filterPanelBody) {
+		filterPanelBody.addEventListener("click", (e) => {
+			const btn = e.target.closest("[data-filter-action]");
+			if (!btn) return;
+			const action = btn.dataset.filterAction;
+			const value = btn.dataset.filterValue;
+			if (action === "scope") {
+				state.activeList = value || null;
+				applyFilterChange();
+			} else if (action === "hidden") {
+				state.hiddenMode = value;
+				applyFilterChange();
+			} else if (action === "duration") {
+				state.minDuration = parseInt(value) || 0;
+				applyFilterChange();
+			} else if (action === "new-list") {
+				filterModal.style.display = "none";
+				createCustomList();
+			} else if (action === "edit-list") {
+				filterModal.style.display = "none";
+				if (state.activeList) showListEditor(state.activeList);
+			}
+		});
+	}
+
+	if (filterOpenBtn) {
+		filterOpenBtn.addEventListener("click", () => {
+			buildFilterPanel();
+			if (filterModal) filterModal.style.display = "flex";
+		});
+	}
+	if (closeFilterBtn) {
+		closeFilterBtn.addEventListener("click", () => {
+			if (filterModal) filterModal.style.display = "none";
+		});
+	}
+	if (filterModal) {
+		filterModal.addEventListener("click", (e) => {
+			if (e.target === filterModal) filterModal.style.display = "none";
+		});
+	}
+
+	if (rankingSearch) {
+		rankingSearch.addEventListener("input", (e) => {
+			const term = e.target.value.toLowerCase();
+			Array.from(rankingList.children).forEach((item) => {
+				const songName =
+					item.querySelector(".song-name")?.textContent.toLowerCase() || "";
+				item.style.display = songName.includes(term) ? "" : "none";
+			});
+		});
 	}
 
 	// folder picking
@@ -284,6 +632,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
 		updateApp();
 		saveState();
+		probeDurations();
 
 		// flash the restored count, briefly
 		if (restored) {
@@ -1150,6 +1499,7 @@ document.addEventListener("DOMContentLoaded", () => {
 	}
 
 	function updateApp() {
+		updateFilterSummary();
 		displayRankings();
 		updateProgress();
 		presentNewPair();

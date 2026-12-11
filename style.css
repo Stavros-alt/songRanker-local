@@ -491,6 +491,133 @@ button:active {
 	border-color: var(--accent-color);
 }
 
+.filter-btn {
+	border: 2px solid #333;
+	color: #666;
+	padding: 6px 12px;
+	font-size: 0.8em;
+	font-family: var(--ui-font);
+	background: #000;
+	font-weight: 700;
+	text-transform: uppercase;
+	flex-shrink: 0;
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.filter-btn:hover {
+	background: #111;
+	color: #fff;
+	border-color: #666;
+}
+
+.filter-btn.active {
+	border-color: var(--accent-color);
+	color: var(--accent-color);
+	background: #000;
+}
+
+.filter-panel-section {
+	margin-bottom: 16px;
+}
+
+.filter-panel-title {
+	font-size: 0.75em;
+	color: #888;
+	text-transform: uppercase;
+	letter-spacing: 0.05em;
+	margin-bottom: 6px;
+}
+
+.filter-chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 5px;
+}
+
+.filter-note {
+	font-size: 0.78em;
+	color: #666;
+	margin-top: 6px;
+}
+
+.search-container {
+	padding: 10px;
+	border-bottom: 1px solid #333;
+}
+
+#ranking-search,
+#custom-search {
+	width: 100%;
+	padding: 10px;
+	background: #000;
+	border: 1px solid #333;
+	color: #fff;
+	font-family: var(--ui-font);
+	font-size: 0.9em;
+	box-sizing: border-box;
+	outline: none;
+}
+
+#ranking-search:focus,
+#custom-search:focus {
+	border-color: var(--accent-color);
+}
+
+.modal {
+	display: none;
+	position: fixed;
+	top: 0;
+	left: 0;
+	width: 100%;
+	height: 100%;
+	background: rgba(0, 0, 0, 0.85);
+	z-index: 3000;
+	align-items: center;
+	justify-content: center;
+	padding: 20px;
+	box-sizing: border-box;
+}
+
+.modal-content {
+	background: #000;
+	border: var(--border-width) solid #fff;
+	padding: 15px;
+	box-shadow: 5px 5px 0 rgba(0, 0, 0, 0.5);
+	box-sizing: border-box;
+	max-height: 90vh;
+	overflow-y: auto;
+}
+
+.modal-content h2 {
+	margin-top: 0;
+	font-size: 1em;
+	border-bottom: 1px solid #fff;
+	padding-bottom: 5px;
+	margin-bottom: 10px;
+	text-align: center;
+}
+
+.modal-actions {
+	display: flex;
+	gap: 15px;
+	justify-content: center;
+	flex-wrap: wrap;
+	margin-top: 10px;
+}
+
+.checklist-item {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+	padding: 4px 2px;
+	cursor: pointer;
+}
+
+.checklist-item:hover {
+	background: #222;
+}
+
 #ranking-list {
 	list-style: none;
 	padding: 0;

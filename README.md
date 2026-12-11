@@ -62,6 +62,7 @@ kept." toast and the version in the footer bumps (e.g. v1.1.0).
   option to keep the songs stored in the browser instead, which costs
   disk space.
 - keys: a or left arrow picks A, l or right arrow picks B, space skips.
+- the Filter button in the ranking sidebar holds custom lists, hidden track modes (a hidden folder or a dotfile name counts as hidden), and short song hiding. the search box filters the ranking list.
 
 ## formats
 
